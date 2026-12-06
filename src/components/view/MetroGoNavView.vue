@@ -73,8 +73,7 @@ import DepartTimeSelector from "components/input/DepartTimeSelector.vue";
 import dayjs from "dayjs";
 import {useQuasar} from "quasar";
 import {useRoute, useRouter} from "vue-router";
-import {arr2Map} from "src/utils/array-utils";
-import {isNumber} from "src/utils/string-utils";
+import {metroGoConfigFromQuery} from "src/utils/url-utils";
 import QueryDailyTicketView from "components/view/QueryDailyTicketView.vue";
 import {getNowByTimezone} from "src/utils/time-utils";
 
@@ -103,33 +102,10 @@ onMounted(() => {
 })
 const route = useRoute()
 
-const getConfigFromUrl = () => {
-    const params = route.query
-    if (isNumber(params.fromMainId) && isNumber(params.toMainId)) {
-        const _config = {}
-        _config.from = params.fromMainId
-        _config.to = params.toMainId
-        let depTime = dayjs(params.depTime)
-        if (!depTime.isValid()) {
-            depTime = dayjs()
-        }
-        _config.depTime = depTime
-        const isValidViaIds = /^(\d+)(,\d+)*$/.test(_config.viaIds);
-        if (isValidViaIds) {
-            _config.viaIds = _config.viaIds.split(',')
-        } else {
-            _config.viaIds = []
-        }
-        return _config
-    } else {
-        return null
-    }
-}
-
 const init = () => {
     let fromUrl = false
     store.dispatch('application/getMetroGoViewConfig').then(config => {
-        const _config = getConfigFromUrl()
+        const _config = metroGoConfigFromQuery(route.query)
         if (_config) {
             config = _config
             fromUrl = true
@@ -162,8 +138,7 @@ const init = () => {
         if (config.viaIds && config.viaIds.length > 0) {
             const _p = store.dispatch('railsystem/getStationByIds', {stationIds: config.viaIds}).then(stations => {
                 loading.value = true
-                const stationMap = arr2Map(stations, 'id')
-                via.value = config.viaIds.map(it => stationMap.get(it)).filter(it => it !== undefined)
+                via.value = stations.filter(Boolean)
             })
             promises.push(_p)
         }

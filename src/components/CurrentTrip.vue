@@ -34,8 +34,8 @@
                     <div style="font-size: 16px;">{{ waitingTime }} 分钟内到站</div>
                 </div>
                 <div style="display: flex;" @click="showTrainInfoDetail(nextTrain.trainInfo)">
-                    <TrainCategory :category="nextTrain.trainInfo.category"/>
-                    <span>{{ nextTrain.terminal.stationName }}</span>
+                    <TrainCategory v-if="nextTrain.trainInfo.category" :category="nextTrain.trainInfo.category"/>
+                    <span>{{ nextTrain.terminal?.stationName || nextTrain.trainNumber }}</span>
                 </div>
 
             </div>
@@ -64,8 +64,8 @@
                     <div style="font-size: 16px;" v-html="getOffTime"></div>
                 </div>
                 <div style="display: flex;" @click="showTrainInfoDetail(currentTrain.trainInfo)">
-                    <TrainCategory :category="currentTrain.trainInfo.category"/>
-                    <span>{{ currentTrain.terminal.stationName }}</span>
+                    <TrainCategory v-if="currentTrain.trainInfo.category" :category="currentTrain.trainInfo.category"/>
+                    <span>{{ currentTrain.terminal?.stationName || currentTrain.trainNumber }}</span>
                 </div>
 
             </div>

@@ -3,11 +3,11 @@
         <q-card style="height:93px;padding: 5px;background-color: var(--q-background-grey-2);">
             <div class="solution-title">
                 <span class="wrap-over-float-text" style="background-color: var(--q-green);">
-                    {{ toLocalDatetime(solution.depTime, solution.depTimezone, 'HH:mm') }}
+                    {{ solution.segments ? solution.depTime.format('HH:mm') : toLocalDatetime(solution.depTime, solution.depTimezone, 'HH:mm') }}
                 </span>
                 <span class="wrap-over-float-text">{{ totalTime }}</span>
                 <span class="wrap-over-float-text" style="background-color: var(--q-red);">
-                    {{ toLocalDatetime(solution.arrTime, solution.arrTimezone, 'HH:mm') }}
+                    {{ solution.segments ? solution.arrTime.format('HH:mm') : toLocalDatetime(solution.arrTime, solution.arrTimezone, 'HH:mm') }}
                 </span>
             </div>
             <div style="height: 10px;"></div>
@@ -67,7 +67,8 @@ const totalTime = computed(() => {
     if (props.solution) {
         const {depTime, arrTime, distance} = props.solution
         const minutes = diff(arrTime, depTime, 'minute')
-        return `${minutes} ${t('time.minute')} ${(distance / 1000).toFixed(1)} ${t('kilometer')}`
+        const duration = `${minutes} ${t('time.minute')}`
+        return Number.isFinite(distance) ? `${duration} ${(distance / 1000).toFixed(1)} ${t('kilometer')}` : duration
     } else {
         return '--'
     }

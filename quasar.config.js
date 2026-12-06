@@ -102,6 +102,11 @@ module.exports = configure(function (/* ctx */) {
             open: true, // opens browser window automatically
             // 设置代理服务器
             proxy: {
+                '/nmtr-platform/api': {
+                    target: 'http://localhost:8501',
+                    changeOrigin: true,
+                    rewrite: path => path.replace(/^\/nmtr-platform/, ''),
+                },
                 '/api': {
                     target: 'http://localhost:8888', // 目标 API 服务器的地址
                     changeOrigin: true, // 更改源，避免跨域问题

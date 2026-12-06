@@ -26,7 +26,7 @@
                     <q-skeleton height="80px" style="margin-bottom: 2px;"/>
                 </div>
                 <div v-if="!loading&&solutions.length===0" style="display: flex;justify-content: center;">
-                    <h4>暂无可用方案</h4>
+                    <h4>{{ queryError || '暂无可用方案' }}</h4>
                 </div>
             </div>
         </template>
@@ -43,7 +43,8 @@ import OverlayView from "components/common/OverlayView.vue";
 import {onMounted, ref} from "vue";
 import {useRoute} from "vue-router";
 import {planRoute, planShortestSolution} from "src/utils/route-plan";
-import {diff, getNowByTimezone, toDayjs} from "src/utils/time-utils";
+import {diff, toDayjs} from "src/utils/time-utils";
+import {fetchRoutePlans} from "src/apis/nmtr-platform";
 import {useStore} from "vuex";
 import {useQuasar} from "quasar";
 import OneSolutionOverview from "components/view/OneSolutionOverview.vue";
@@ -60,8 +61,8 @@ const handleCloseDetail = () => {
     }, 400)
 }
 const loading = ref(true)
+const queryError = ref('')
 const currentSolution = ref(null)
-const depTime = ref(null)
 const route = useRoute()
 const departStation = ref(null)
 const arrivalStation = ref(null)
@@ -73,7 +74,7 @@ const solutions = ref([])
 onMounted(() => {
     const params = _.clone(store.getters['application/solutionOverviewParams'])
     const sId = route.query.sId
-    if (sId) {
+    if (params && sId) {
         params.sId = sId
     }
     if (params) {
@@ -84,24 +85,22 @@ onMounted(() => {
 async function init(params) {
     const {fromMainId, toMainId, viaIds} = params
     if (!fromMainId || !toMainId) {
-        console.warn(`From or To StationId cannot be null. from:${fromMainId} to:${toMainId}`)
+        queryError.value = '请先选择出发车站和到达车站'
+        loading.value = false
         return
     }
     const via = (viaIds && viaIds.split(',')) || []
     loading.value = true
-    departStation.value = await store.dispatch('railsystem/getStation', {stationId: fromMainId})
-    store.dispatch('railsystem/getStation', {stationId: toMainId}).then(station => {
-        arrivalStation.value = station
-    })
-    const {timezone, railsystemCode} = departStation.value
-    depTime.value = (params.depTime && params.depTime.substring(0, 19))
-    const _depTime = toDayjs(depTime.value, timezone) || dayjs()
+    const lines = new Map()
     const oneSolutionCb = async (solution) => {
         if (!solution || !solution.id) return
         for (const train of solution.trains) {
             if (train.type !== 'train') continue
-            const promises = [...new Set(train.stops.map(it => it.lineId))].map(async lineId => {
-                return store.dispatch('railsystem/getLine', {lineId})
+            const promises = [...new Set(train.stops.map(it => it.lineId))].map(lineId => {
+                if (!lines.has(lineId)) {
+                    lines.set(lineId, store.dispatch('railsystem/getLine', {lineId}))
+                }
+                return lines.get(lineId)
             })
             train.lines = await Promise.all(promises)
         }
@@ -124,8 +123,9 @@ async function init(params) {
         })
 
         // 查看分享的方案详情
-        if (params.sId) {
-            if (solution.id === params.sId) {
+        if (params.sId && !currentSolution.value) {
+            const trainIds = solution.trains.map(train => train.trainInfo.id).join('-')
+            if (solution.id === params.sId || trainIds === params.sId) {
                 handleShowSolutionDetail(solution)
             }
         }
@@ -133,6 +133,33 @@ async function init(params) {
         const index = tempSolutions.findIndex(it => it.id === solution.id)
         solutions.value.splice(index, 0, solution)
     }
+    try {
+        const [origin, destination] = await Promise.all([fromMainId, toMainId].map(stationId =>
+            store.dispatch('railsystem/getStation', {stationId})
+        ))
+        departStation.value = origin
+        arrivalStation.value = destination
+        const system = await store.dispatch('railsystem/getRailSystem', {code: origin.railsystemCode})
+        if (system.extra?.isThirdParty) {
+            const depTime = toDayjs(params.depTime?.substring(0, 19), origin.timezone) || dayjs()
+            await loadThirdPartySolutions(origin.railsystemCode, fromMainId, toMainId, via, depTime, oneSolutionCb)
+        } else {
+            const departureTime = params.depTime || dayjs().format()
+            const plans = await fetchRoutePlans(origin, destination, departureTime, via)
+            await Promise.all(plans.map(oneSolutionCb))
+        }
+        if (solutions.value.length) tagSolutions([...solutions.value])
+        $q.notify.ok('全部方案已加载完成')
+    } catch (err) {
+        console.error('Metro Go route query failed', err)
+        queryError.value = '出行方案查询失败'
+        $q.notify.error(queryError.value)
+    } finally {
+        loading.value = false
+    }
+}
+
+async function loadThirdPartySolutions(code, fromMainId, toMainId, via, depTime, onSolution) {
     const trainGetter = ({stationId, lineId, depTime}) =>
         store.dispatch('realtime/fetchStationTrainAtTime', {stationId, lineId, depTime})
     const transferInfoGetter = ({fromId, fromPlatform, toId, toPlatform, fromMainId}) => {
@@ -144,24 +171,12 @@ async function init(params) {
             fromMainId,
         })
     }
-    store.dispatch('railsystem/getRailSystemGraph', {code: railsystemCode}).then(graph => {
-        let promise
-        if (via.length === 0) {
-            promise = planRoute(graph, fromMainId, toMainId, trainGetter, transferInfoGetter, _depTime, oneSolutionCb)
-        } else {
-            promise = planShortestSolution(graph, fromMainId, toMainId, via, trainGetter, transferInfoGetter, _depTime, oneSolutionCb)
-        }
-        promise.then(allSolutions => {
-            loading.value = false
-            setTimeout(() => {
-                if (solutions.value.length > 0) {
-                    tagSolutions(solutions.value)
-                }
-            }, 10)
-            console.log('All solutions loaded:', solutions.value)
-            $q.notify.ok('全部方案已加载完成')
-        })
-    })
+    const graph = await store.dispatch('railsystem/getRailSystemGraph', {code})
+    if (via.length === 0) {
+        await planRoute(graph, fromMainId, toMainId, trainGetter, transferInfoGetter, depTime, onSolution)
+    } else {
+        await planShortestSolution(graph, fromMainId, toMainId, via, trainGetter, transferInfoGetter, depTime, onSolution)
+    }
 }
 
 const handleShare = () => {

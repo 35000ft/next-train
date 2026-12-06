@@ -39,12 +39,19 @@
                             <canvas id="shareSolutionQRCode"/>
                         </span>
                     </div>
-                    <div v-for="(train,index) in solution.trains" :key="index">
+                    <div v-for="(train,index) in segments" :key="index">
+                        <div v-if="train.type === 'transfer'" class="q-pa-sm text-center">
+                            <q-icon name="fa-solid fa-person-walking"/>
+                            {{ train.depStationName }}
+                            <span v-if="train.depStationId !== train.arrStationId"> → {{ train.arrStationName }}</span>
+                            · {{ Math.ceil(train.needTime / 60) }} {{ t('time.minute') }}
+                            ({{ train.distance }} {{ t('meterShort') }})
+                        </div>
                         <!-- TODO 出站换乘-->
                         <div class="transfer-info-wrapper"
                              v-if="train.outerTransfer">
                         </div>
-                        <div class="train-wrapper">
+                        <div v-if="train.type === 'train'" class="train-wrapper">
                             <div class="station-name-wrapper">
                             <span class="station-name auto-scroll-container" style="width: 50%;text-overflow:ellipsis;">
                                 <span v-overflow-auto-scroll>{{ train.depStationName }}</span>
@@ -115,13 +122,14 @@
                                             <span v-html="trainNameGetter(train)"></span>
                                             <span
                                                 style="width: 50px;display: flex; flex-direction: column; justify-content: center;">
-                                            <TrainCategory :category="train.category"/>
+                                            <TrainCategory v-if="train.category" :category="train.category"/>
                                         </span>
                                         </div>
-                                        <span>
+                                        <span v-if="train.terminal">
                                             <b style="color: var(--q-primary)">
                                             {{ t('boundFor').replace('$terminal', train.terminal.stationName) }}</b>
                                         </span>
+                                        <span v-else>{{ train.trainNumber }}</span>
                                     </div>
                                     <div @click="handleFoldStopInfo(train)" class="item-wrapper stop-count-wrapper"
                                          v-show="train.stops.length>2">
@@ -145,7 +153,7 @@
                                 </div>
                             </div>
                             <div class="station-name-wrapper"
-                                 v-if="index===solution.trains.length-1||train.outerTransfer">
+                                 v-if="index===segments.length-1||train.outerTransfer||segments[index+1]?.type==='transfer'">
                             <span class="station-name">
                                 {{ train.arrStationName }}
                             </span>
@@ -181,18 +189,9 @@ const props = defineProps({
         type: Object,
     }
 })
-const depInfo = computed(() => {
-    if (!props.solution) {
-        return null
-    }
-    return props.solution.trains[0]
-})
-const arrInfo = computed(() => {
-    if (!props.solution) {
-        return null
-    }
-    return props.solution.trains.slice(-1)[0]
-})
+const segments = computed(() => props.solution.segments || props.solution.trains)
+const depInfo = computed(() => segments.value[0])
+const arrInfo = computed(() => segments.value[segments.value.length - 1])
 const STOP_ROW_HEIGHT = 70
 const trainNameGetter = (train) => {
     if (!train.lines) {

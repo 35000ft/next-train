@@ -161,12 +161,10 @@ export async function planRoute(rawGraph, fromMainId, toMainId, trainGetter, tra
             depTime,
             trainGetter,
             transferInfoGetter,
-        ).then(solutions => {
+        ).then(async solutions => {
             console.log('Path:', parsedPath, 'Solutions:', solutions)
             allSolutions.push(...solutions)
-            for (const solution of solutions) {
-                cb(solution)
-            }
+            await Promise.all(solutions.map(solution => cb(solution)))
             return solutions
         }).catch(e => {
             console.warn('Fail to plan:' + e)
@@ -456,10 +454,8 @@ export function planShortestSolution(rawGraph, fromMainId, toMainId, viaIds = []
     })
     const parsedPath = parseRoute(subIdToMainMap, path)
     return planOnePathSolution({distance, path, parsedPath}, depTime, trainGetter, transferInfoGetter)
-        .then(solutions => {
-            for (const solution of solutions) {
-                cb(solution)
-            }
+        .then(async solutions => {
+            await Promise.all(solutions.map(solution => cb(solution)))
             return solutions
         })
 }
