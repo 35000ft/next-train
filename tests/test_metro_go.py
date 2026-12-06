@@ -4,8 +4,11 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 
-def test_shared_route_sends_ordered_via_stations_to_platform():
+
+@pytest.fixture(scope="module")
+def route_results():
     script = """
         const {createServer} = require('vite')
         const axios = require('axios')
@@ -25,8 +28,16 @@ def test_shared_route_sends_ordered_via_stations_to_platform():
                     return {data: {itineraries}, status: 200, headers: {}, config}
                 }
                 const station = id => ({id, railsystemCode: 'NJMTR'})
-                const fetchPlans = () => fetchRoutePlans(
-                    station(query.from), station(query.to), departure, query.viaIds
+                const catalogue = [
+                    {id: 'byDnUW', realId: '1', name: 'Line 1', color: '#009ACE'},
+                    {id: 'encoded10', realId: '10', name: 'Line 10', color: '#ccc'},
+                ]
+                const fetchPlans = (lines = catalogue) => fetchRoutePlans(
+                    station(query.from), station(query.to), departure, query.viaIds, () => lines,
+                    async () => ({schedules: [{50: [
+                        ['encoded-local', 86280, ['LOCAL']],
+                        ['encoded-express', 86580, ['EXPRESS']],
+                    ]}]}),
                 )
                 const empty = await fetchPlans()
                 const arrival = '2026-12-07T00:10:00+08:00'
@@ -34,20 +45,59 @@ def test_shared_route_sends_ordered_via_stations_to_platform():
                     station_id: id, station_name: String(id), line_id: 1,
                     arrival_time: at, departure_time: at,
                 })
-                itineraries.push({transfer_count: 1, walking_distance_m: 85, segments: [
+                const path = [
+                    {line_station_id: 1, station_id: 10, line_id: 1},
+                    {line_station_id: 2, station_id: 20, line_id: 1},
+                    {line_station_id: 3, station_id: 20, line_id: 10},
+                    {line_station_id: 4, station_id: 50, line_id: 10},
+                ]
+                itineraries.push({
+                    departure_time: departure, arrival_time: '2026-12-07T00:13:00+08:00',
+                    physical_path: path,
+                    total_duration_sec: 900, waiting_time_sec: 0,
+                    transfer_count: 1, walking_distance_m: 85, segments: [
                     {type: 'train', train_id: 7, from_station_id: 10, to_station_id: 20,
                      departure_time: departure, arrival_time: arrival, line_station_ids: [1, 2],
                      stops: [stop(10, departure), stop(20, arrival)]},
                     {type: 'transfer', from_station_id: 20, to_station_id: 50, stops: [],
                      departure_time: arrival, arrival_time: '2026-12-07T00:13:00+08:00',
-                     walking_distance_m: 85, duration_sec: 180, line_station_ids: [2, 3]},
+                     line_id: 1, to_line_id: 10, walking_distance_m: 85, duration_sec: 180,
+                     line_station_ids: [2, 3]},
                 ]})
                 const [plan] = await fetchPlans()
+                // A plan can start with a walk before boarding, as at Andemen.
+                const walk = {...itineraries[0].segments[1], from_station_id: 10, to_station_id: 10,
+                    line_id: 10, to_line_id: 1, departure_time: departure,
+                    arrival_time: '2026-12-07T00:01:00+08:00'}
+                const ride = {...itineraries[0].segments[0],
+                    departure_time: '2026-12-07T00:03:00+08:00'}
+                itineraries.splice(0, 1, {
+                    departure_time: ride.departure_time, arrival_time: arrival,
+                    physical_path: path,
+                    total_duration_sec: 720, waiting_time_sec: 120, transfer_count: 1,
+                    walking_distance_m: 85, segments: [walk, ride]})
+                const [leadingWalk] = await fetchPlans()
+                const [withoutNames] = await fetchPlans([])
+                const transfer = leadingWalk.segments[0]
+                const throughRide = {...ride, to_station_id: 50, line_station_ids: [1, 2, 3, 4],
+                    stops: [...ride.stops, {...stop(50, arrival), line_id: 10}]}
+                itineraries[0] = {...itineraries[0], transfer_count: 0, segments: [throughRide]}
+                const [through] = await fetchPlans()
                 console.log(JSON.stringify({
                     request, empty, time: plan.totalTime, transferCount: plan.transferTimes,
                     walk: plan.walkDistance, arrival: plan.arrTime.format('YYYY-MM-DD HH:mm'),
                     trains: plan.trains.map(train => train.id),
                     segments: plan.segments.map(segment => segment.type),
+                    localCategory: plan.trains[0].categories,
+                    overnightCategory: leadingWalk.trains[0].categories,
+                    throughLines: through.trains[0].lines.map(line => line.name),
+                    boardingLines: leadingWalk.trains[0].lines.map(line => line.name),
+                    leadingWalk: {
+                        board: leadingWalk.depTime.format('HH:mm'), total: leadingWalk.totalTime,
+                        waiting: leadingWalk.waitingTime, line: leadingWalk.trains[0].lines[0],
+                        transfer: [transfer.fromLine.name, transfer.toLine.name],
+                        withoutNames: withoutNames.trains[0].lines[0].name,
+                    },
                 }))
             } finally {
                 await vite.close()
@@ -58,7 +108,11 @@ def test_shared_route_sends_ordered_via_stations_to_platform():
     output = subprocess.check_output(
         ["node", "-e", script], cwd=Path(__file__).resolve().parents[1], text=True, timeout=30,
     )
-    result = json.loads(output.strip().splitlines()[-1])
+    return json.loads(output.strip().splitlines()[-1])
+
+
+def test_shared_route_sends_ordered_via_stations_to_platform(route_results):
+    result = route_results
     assert result["empty"] == []
     assert result["time"] == 15 * 60
     assert result["transferCount"] == 1
@@ -75,3 +129,24 @@ def test_shared_route_sends_ordered_via_stations_to_platform():
         "departure_time": "2026-12-06T23:58:00+08:00",
         "via_station_ids": [30, 20],
     }
+
+
+def test_platform_lines_use_real_id_and_duration_includes_waiting(route_results):
+    assert route_results["leadingWalk"] == {
+        "board": "00:03",
+        "total": 720,
+        "waiting": 120,
+        "line": {"id": "1", "name": "Line 1", "color": "#009ACE"},
+        "transfer": ["Line 10", "Line 1"],
+        "withoutNames": "#1",
+    }
+
+
+def test_only_line_changes_on_the_same_train_are_through_services(route_results):
+    assert route_results["throughLines"] == ["Line 1", "Line 10"]
+    assert route_results["boardingLines"] == ["Line 1"]
+
+
+def test_displays_local_and_express_types_from_the_station_timetable(route_results):
+    assert route_results["localCategory"] == ["LOCAL"]
+    assert route_results["overnightCategory"] == ["EXPRESS"]

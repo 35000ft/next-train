@@ -20,7 +20,7 @@
                             </div>
                             <div class="dep-arr-station-name-wrapper" style="font-size: 16px;">
                                 <span>
-                                    {{ depInfo.depTime.format('HH:mm') }}
+                                    {{ solution.depTime.format('HH:mm') }}
                                 </span>
                                 <q-icon name="fa fa-arrow-circle-right"
                                         style="margin-left: 2px;margin-right: 2px;font-size: 14px;"/>
@@ -28,11 +28,12 @@
                                     {{ arrInfo.arrTime.format('HH:mm') }}
                                 </span>
                                 <span style="margin-left: 5px;">
-                                    {{ Math.round(solution.totalTime / 60) }} {{ t('time.minute') }}
+                                    {{ solution.segments ? t('routeTotal') + ' ' + formatRouteDuration(solution.totalTime, t) : Math.round(solution.totalTime / 60) + ' ' + t('time.minute') }}
                                 </span>
                             </div>
                             <div>
                                 {{ depInfo.depTime.format('YYYY/MM/DD') }}
+                                <span v-if="solution.segments"> · {{ t('routeWaiting') }} {{ formatRouteDuration(solution.waitingTime, t) }}</span>
                             </div>
                         </div>
                         <span style="height: 80px;width: 80px;">
@@ -44,6 +45,10 @@
                             <q-icon name="fa-solid fa-person-walking"/>
                             {{ train.depStationName }}
                             <span v-if="train.depStationId !== train.arrStationId"> → {{ train.arrStationName }}</span>
+                            <span v-if="train.fromLine && train.toLine">
+                                · {{ train.fromLine.i18Name || train.fromLine.name }} → {{ train.toLine.i18Name || train.toLine.name }}
+                            </span>
+                            · {{ train.depTime.format('HH:mm') }}–{{ train.arrTime.format('HH:mm') }}
                             · {{ Math.ceil(train.needTime / 60) }} {{ t('time.minute') }}
                             ({{ train.distance }} {{ t('meterShort') }})
                         </div>
@@ -116,27 +121,20 @@
                                     </transition-group>
                                 </div>
 
-                                <div class="right-area-wrapper" style="min-width: 200px;max-width: 240px;">
-                                    <div class="line-name-wrapper">
-                                        <div style="display: flex;gap: 10px;">
-                                            <span v-html="trainNameGetter(train)"></span>
-                                            <span
-                                                style="width: 50px;display: flex; flex-direction: column; justify-content: center;">
-                                            <TrainCategory v-if="train.category" :category="train.category"/>
-                                        </span>
-                                        </div>
-                                        <span v-if="train.terminal">
-                                            <b style="color: var(--q-primary)">
-                                            {{ t('boundFor').replace('$terminal', train.terminal.stationName) }}</b>
-                                        </span>
-                                        <span v-else>{{ train.trainNumber }}</span>
+                                <div class="boarding-panel">
+                                    <div class="boarding-heading">
+                                        <strong class="boarding-lines" :style="{color: train.lines[0]?.color}">
+                                            {{ train.lines.map(line => line.i18Name || line.name).join('·') }}
+                                        </strong>
+                                        <TrainCategory v-if="!solution.segments || train.categories.length"
+                                                       :categories="train.categories" :category="train.category"/>
                                     </div>
-                                    <div @click="handleFoldStopInfo(train)" class="item-wrapper stop-count-wrapper"
-                                         v-show="train.stops.length>2">
-                                        <span style="color: var(--q-normal);margin-right: 4px;">
-                                            {{ train.stops.length - 1 }} {{ t('stop') }}</span>
-                                        <i :class="[train.showStopInfo?'fa fa-angle-up':'fa fa-angle-down']"></i>
-                                    </div>
+                                    <div v-if="train.terminal" class="boarding-direction">{{ t('boundFor').replace('$terminal', train.terminal.stationName) }}</div>
+                                    <button v-if="train.stops.length > 2" type="button" class="boarding-stops"
+                                            :aria-expanded="!!train.showStopInfo" @click="handleFoldStopInfo(train)">
+                                        {{ t('routeStops', {count: train.stops.length - 1}) }}
+                                        <q-icon :name="train.showStopInfo ? 'expand_less' : 'expand_more'" size="18px"/>
+                                    </button>
                                     <div v-if="train.lessTransferTimeTrains?.length>0"
                                          style="height: 55px; background-color: #e1ebfa; border-radius: 8px;padding: 5px;
                                                 border:1px solid #36598f;justify-content: center;">
@@ -177,6 +175,7 @@ import {buildUrl} from "src/utils/url-utils";
 import {useStore} from "vuex";
 import {saveDomAsImage} from "src/utils/dom-utils";
 import QRious from 'qrious'
+import {formatRouteDuration} from 'src/utils/time-utils'
 
 const publicPath = process.env.PUBLIC_URL || '/';
 const store = useStore()
@@ -193,25 +192,15 @@ const segments = computed(() => props.solution.segments || props.solution.trains
 const depInfo = computed(() => segments.value[0])
 const arrInfo = computed(() => segments.value[segments.value.length - 1])
 const STOP_ROW_HEIGHT = 70
-const trainNameGetter = (train) => {
-    if (!train.lines) {
-        console.warn('Lines is undefined', JSON.stringify(train))
-    }
-    const lines = train.lines
-    const lineName = lines.map(it => it.name).join('·')
-    const color = lines[0].color || 'var(--q-primary)'
-    return `<span style="color: ${color};font-size: 24px;font-weight:bold;">${lineName}</span>`
-}
 const calcLineHeight = (trainInfo, lineIndex) => {
     let initHeight = 140
     const perStopHeight = 70
     const isTransLine = trainInfo.lines.length > 1
     if (trainInfo.showStopInfo) {
         if (!isTransLine) return initHeight + (trainInfo.stops.length - 2) * perStopHeight + 'px'
-        if (lineIndex === 0) {
-            return initHeight + trainInfo.lines[lineIndex].height + 'px'
-        }
-        return trainInfo.lines[lineIndex].height + 'px'
+        const line = trainInfo.lines[lineIndex]
+        const intermediate = trainInfo.stops.slice(1, -1).filter(stop => String(stop.lineId) === String(line.id))
+        return ((lineIndex === 0 ? initHeight : 0) + intermediate.length * perStopHeight) + 'px'
     } else {
         return isTransLine ? initHeight / 2 + 'px' : initHeight + 'px'
     }
@@ -280,6 +269,43 @@ const handleClose = () => {
 }
 </script>
 <style scoped>
+.boarding-panel {
+    flex: 1;
+    min-width: 0;
+    max-width: 260px;
+    align-self: flex-start;
+    margin: 6px 12px 0 2px;
+    color: var(--q-normal);
+}
+
+.boarding-heading, .boarding-stops {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.boarding-heading { flex-wrap: wrap; }
+
+.boarding-lines {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.boarding-direction { margin-top: 5px; }
+.boarding-stops {
+    width: 100%;
+    justify-content: space-between;
+    min-height: 36px;
+    margin-top: 5px;
+    padding: 0 3px;
+    border: 0;
+    border-top: 1px solid var(--q-grey-2);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
 .train-wrapper .station-name-wrapper {
     width: 90%;
     margin: 0 auto;

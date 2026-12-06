@@ -1,4 +1,8 @@
 export default {
+    routeTotal: 'Total',
+    routeWaiting: 'Waiting',
+    routeStops: '{count} stops',
+    routeWalkingTransfer: 'Walking transfer',
     time: {
         hour: 'hour(s)',
         minute: 'min(s)',

@@ -1,4 +1,8 @@
 export default {
+    routeTotal: '总耗时',
+    routeWaiting: '候车',
+    routeStops: '乘坐 {count} 站',
+    routeWalkingTransfer: '步行换乘',
     time: {
         hour: '小时',
         minute: '分钟',

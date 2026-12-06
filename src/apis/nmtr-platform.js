@@ -11,7 +11,9 @@ function localTime(value) {
     return dayjs(value).utcOffset(offset ? offset[0] : 0)
 }
 
-function toSolution(itinerary, origin, destination) {
+function toSolution(itinerary, origin, destination, lineById) {
+    const lineFor = id => lineById.get(String(id)) ?? {id, name: `#${id}`, color: '#616b75'}
+    const pathNodes = new Map(itinerary.physical_path.map(node => [node.line_station_id, node]))
     const stationNames = new Map([[Number(origin.id), origin.name], [Number(destination.id), destination.name]])
     for (const segment of itinerary.segments) {
         for (const stop of segment.stops) {
@@ -29,7 +31,10 @@ function toSolution(itinerary, origin, destination) {
             arrTime: localTime(segment.arrival_time),
         }
         if (segment.type === 'transfer') {
-            return {...leg, distance: segment.walking_distance_m, needTime: segment.duration_sec}
+            return {
+                ...leg, distance: segment.walking_distance_m, needTime: segment.duration_sec,
+                fromLine: lineFor(segment.line_id), toLine: lineFor(segment.to_line_id),
+            }
         }
         const stops = segment.stops.map(stop => ({
             stationId: stop.station_id,
@@ -39,16 +44,28 @@ function toSolution(itinerary, origin, destination) {
             dep: localTime(stop.departure_time),
             arr: localTime(stop.arrival_time),
         }))
+        // Keep the order of lines traversed by this train, including through services.
+        const lines = []
+        let previousLineId
+        for (const id of segment.line_station_ids) {
+            const node = pathNodes.get(id)
+            if (!node || node.line_id === previousLineId) continue
+            lines.push(lineFor(node.line_id))
+            previousLineId = node.line_id
+        }
+        if (!lines.length) lines.push(lineFor(segment.line_id))
         return {
             ...leg,
+            lines,
             id: segment.train_id,
-            trainNumber: segment.train_number,
+            scheduleId: segment.schedule_id,
+            categories: [],
             trainInfo: {id: segment.train_id, date: leg.depTime.format('YYYY-MM-DD')},
             stops,
         }
     })
-    const depTime = segments[0].depTime
-    const arrTime = segments[segments.length - 1].arrTime
+    const depTime = localTime(itinerary.departure_time)
+    const arrTime = localTime(itinerary.arrival_time)
     const signature = itinerary.segments.map(s => [
         s.type, s.train_id, s.transfer_id, s.line_station_ids, s.departure_time, s.arrival_time,
     ])
@@ -58,7 +75,8 @@ function toSolution(itinerary, origin, destination) {
         arrStationId: destination.id,
         depTime,
         arrTime,
-        totalTime: arrTime.diff(depTime, 'second'),
+        totalTime: itinerary.total_duration_sec,
+        waitingTime: itinerary.waiting_time_sec,
         transferTimes: itinerary.transfer_count,
         walkDistance: itinerary.walking_distance_m,
         segments,
@@ -66,7 +84,28 @@ function toSolution(itinerary, origin, destination) {
     }
 }
 
-export async function fetchRoutePlans(origin, destination, departureTime, viaIds) {
+async function loadTrainCategories(plans, getStationSchedule) {
+    const schedules = new Map()
+    await Promise.all(plans.flatMap(plan => plan.trains).map(async train => {
+        const key = `${train.depStationId}/${train.scheduleId}`
+        if (!schedules.has(key)) {
+            schedules.set(key, getStationSchedule(train.depStationId, train.scheduleId)
+                .then(data => (data?.schedules || []).flatMap(direction => Object.values(direction).flat()))
+                .catch(() => []))
+        }
+        const rows = await schedules.get(key)
+        const time = train.depTime
+        const seconds = time.hour() * 3600 + time.minute() * 60 + time.second()
+        const matches = rows.filter(row => row[1] % 86400 === seconds)
+        if (matches.length !== 1) return
+        const [id, serviceSeconds, categories] = matches[0]
+        if (categories?.length) train.categories = categories
+        train.trainInfo.id = id
+        train.trainInfo.date = time.subtract(Math.floor(serviceSeconds / 86400), 'day').format('YYYY-MM-DD')
+    }))
+}
+
+export async function fetchRoutePlans(origin, destination, departureTime, viaIds, getNetworkLines, getStationSchedule) {
     const baseURL = import.meta.env.VITE_NMTR_PLATFORM_API_BASE_URL || '/nmtr-platform/api/v1'
     const {data} = await axios.post('route-plans/', {
         origin_railsystem_code: origin.railsystemCode,
@@ -76,5 +115,17 @@ export async function fetchRoutePlans(origin, destination, departureTime, viaIds
         departure_time: departureTime,
         via_station_ids: viaIds.map(Number),
     }, {baseURL})
-    return data.itineraries.map(itinerary => toSolution(itinerary, origin, destination))
+    if (!data.itineraries.length) return []
+    // The catalogue uses encoded ids for legacy lookups and realId for platform line_id.
+    const lineById = new Map()
+    try {
+        for (const {id, realId, name, i18Name, color} of await getNetworkLines()) {
+            lineById.set(String(realId ?? id), {id: realId ?? id, name, i18Name, color})
+        }
+    } catch (error) {
+        console.warn('Metro Go line names unavailable', error)
+    }
+    const plans = data.itineraries.map(itinerary => toSolution(itinerary, origin, destination, lineById))
+    await loadTrainCategories(plans, getStationSchedule)
+    return plans
 }

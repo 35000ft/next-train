@@ -15,7 +15,16 @@
                 <span>到达</span>
             </div>
         </div>
-        <div v-if="!currentTrain&&nextTrain" class="row" style="height: 80px;">
+        <div v-if="activeTransfer" class="q-px-md q-py-sm">
+            <strong>{{ t('routeWalkingTransfer') }} · {{ activeTransfer.depStationName }}</strong>
+            <span v-if="activeTransfer.arrStationId !== activeTransfer.depStationId"> → {{ activeTransfer.arrStationName }}</span>
+            <div>
+                {{ activeTransfer.fromLine.i18Name || activeTransfer.fromLine.name }} →
+                {{ activeTransfer.toLine.i18Name || activeTransfer.toLine.name }} ·
+                {{ activeTransfer.distance }} {{ t('meterShort') }}
+            </div>
+        </div>
+        <div v-else-if="!currentTrain&&nextTrain" class="row" style="height: 80px;">
             <div class="col-4"
                  style="display: flex;align-items: center;justify-content: center;border-right: 2px solid var(--q-primary-d);flex-direction: column;">
                 <div>候车站</div>
@@ -34,8 +43,8 @@
                     <div style="font-size: 16px;">{{ waitingTime }} 分钟内到站</div>
                 </div>
                 <div style="display: flex;" @click="showTrainInfoDetail(nextTrain.trainInfo)">
-                    <TrainCategory v-if="nextTrain.trainInfo.category" :category="nextTrain.trainInfo.category"/>
-                    <span>{{ nextTrain.terminal?.stationName || nextTrain.trainNumber }}</span>
+                    <TrainCategory v-if="!solution.segments || nextTrain.categories.length" :categories="nextTrain.categories" :category="nextTrain.trainInfo.category"/>
+                    <span>{{ trainLabel(nextTrain) }}</span>
                 </div>
 
             </div>
@@ -64,8 +73,8 @@
                     <div style="font-size: 16px;" v-html="getOffTime"></div>
                 </div>
                 <div style="display: flex;" @click="showTrainInfoDetail(currentTrain.trainInfo)">
-                    <TrainCategory v-if="currentTrain.trainInfo.category" :category="currentTrain.trainInfo.category"/>
-                    <span>{{ currentTrain.terminal?.stationName || currentTrain.trainNumber }}</span>
+                    <TrainCategory v-if="!solution.segments || currentTrain.categories.length" :categories="currentTrain.categories" :category="currentTrain.trainInfo.category"/>
+                    <span>{{ trainLabel(currentTrain) }}</span>
                 </div>
 
             </div>
@@ -79,6 +88,7 @@ import {useStore} from "vuex";
 import {diff, formatToHHMM, getNowByTimezone,} from "src/utils/time-utils";
 import TrainCategory from "components/TrainCategory.vue";
 import {useRouter} from "vue-router";
+import {useI18n} from "vue-i18n";
 
 const props = defineProps({
     solution: {
@@ -87,6 +97,12 @@ const props = defineProps({
 })
 const showSolutionDetail = ref(null)
 const now = ref(null)
+const {t} = useI18n()
+const trainLabel = train => train.terminal?.stationName || train.lines
+    .map(line => line.i18Name || line.name).join('·')
+const activeTransfer = computed(() => props.solution.segments?.find(segment =>
+    segment.type === 'transfer' && now.value >= segment.depTime && now.value < segment.arrTime
+))
 const depInfo = ref(null)
 const arrInfo = ref(null)
 const currentTrain = ref(null)
@@ -169,8 +185,9 @@ const calcNextStop = () => {
     }
 
     let _currentTrain = null
+    nextTrain.value = null
     for (const train of solution.trains) {
-        if (now.isBefore(train.arrTime) && now.isAfter(train.depTime)) {
+        if (now >= train.depTime && now < train.arrTime) {
             _currentTrain = train
         }
         if (now.isBefore(train.depTime)) {

@@ -45,6 +45,7 @@ import {useRoute} from "vue-router";
 import {planRoute, planShortestSolution} from "src/utils/route-plan";
 import {diff, toDayjs} from "src/utils/time-utils";
 import {fetchRoutePlans} from "src/apis/nmtr-platform";
+import {fetchStationSchedule} from "src/apis/reailtime";
 import {useStore} from "vuex";
 import {useQuasar} from "quasar";
 import OneSolutionOverview from "components/view/OneSolutionOverview.vue";
@@ -95,7 +96,7 @@ async function init(params) {
     const oneSolutionCb = async (solution) => {
         if (!solution || !solution.id) return
         for (const train of solution.trains) {
-            if (train.type !== 'train') continue
+            if (train.type !== 'train' || train.lines) continue
             const promises = [...new Set(train.stops.map(it => it.lineId))].map(lineId => {
                 if (!lines.has(lineId)) {
                     lines.set(lineId, store.dispatch('railsystem/getLine', {lineId}))
@@ -125,7 +126,8 @@ async function init(params) {
         // 查看分享的方案详情
         if (params.sId && !currentSolution.value) {
             const trainIds = solution.trains.map(train => train.trainInfo.id).join('-')
-            if (solution.id === params.sId || trainIds === params.sId) {
+            const platformIds = solution.segments && solution.trains.map(train => train.id).join('-')
+            if (solution.id === params.sId || trainIds === params.sId || platformIds === params.sId) {
                 handleShowSolutionDetail(solution)
             }
         }
@@ -145,7 +147,8 @@ async function init(params) {
             await loadThirdPartySolutions(origin.railsystemCode, fromMainId, toMainId, via, depTime, oneSolutionCb)
         } else {
             const departureTime = params.depTime || dayjs().format()
-            const plans = await fetchRoutePlans(origin, destination, departureTime, via)
+            const getLines = () => store.dispatch('railsystem/getRailsystemLines', {railsystemCode: origin.railsystemCode})
+            const plans = await fetchRoutePlans(origin, destination, departureTime, via, getLines, fetchStationSchedule)
             await Promise.all(plans.map(oneSolutionCb))
         }
         if (solutions.value.length) tagSolutions([...solutions.value])

@@ -189,6 +189,15 @@ export function fixedMins(seconds) {
     return result
 }
 
+export function formatRouteDuration(seconds, t) {
+    const minutes = Math.floor(seconds / 60)
+    const remainder = seconds % 60
+    return [
+        minutes && `${minutes} ${t('time.minute')}`,
+        (remainder || !minutes) && `${remainder} ${t('time.second')}`,
+    ].filter(Boolean).join(' ')
+}
+
 /**
  *
  * @param _date {Date|String|dayjs.Dayjs}

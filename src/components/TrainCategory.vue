@@ -30,7 +30,7 @@ const _categories = computed(() => {
     let result
     if (categories instanceof Array) {
         result = categories.map(it => TRAIN_CATEGORY[it]).filter(it => it !== undefined)
-        if (result > 0) {
+        if (result.length > 0) {
             return result
         } else {
             return defaultCategories
