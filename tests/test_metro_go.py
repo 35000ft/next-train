@@ -34,10 +34,13 @@ def route_results():
                 ]
                 const fetchPlans = (lines = catalogue) => fetchRoutePlans(
                     station(query.from), station(query.to), departure, query.viaIds, () => lines,
-                    async () => ({schedules: [{50: [
-                        ['encoded-local', 86280, ['LOCAL']],
-                        ['encoded-express', 86580, ['EXPRESS']],
-                    ]}]}),
+                    async () => ({
+                        stationMap: {80: {name: '北站'}, 90: {name: '机场'}},
+                        schedules: [{
+                            80: [['encoded-local', 86280, ['LOCAL']]],
+                            90: [['encoded-express', 86580, ['EXPRESS']]],
+                        }],
+                    }),
                 )
                 const empty = await fetchPlans()
                 const arrival = '2026-12-07T00:10:00+08:00'
@@ -92,6 +95,8 @@ def route_results():
                     overnightCategory: leadingWalk.trains[0].categories,
                     throughLines: through.trains[0].lines.map(line => line.name),
                     boardingLines: leadingWalk.trains[0].lines.map(line => line.name),
+                    localTerminal: plan.trains[0].terminal,
+                    throughTerminal: through.segments[0].terminal,
                     leadingWalk: {
                         board: leadingWalk.depTime.format('HH:mm'), total: leadingWalk.totalTime,
                         waiting: leadingWalk.waitingTime, line: leadingWalk.trains[0].lines[0],
@@ -106,7 +111,8 @@ def route_results():
         run().catch(err => { console.error(err); process.exitCode = 1 })
     """
     output = subprocess.check_output(
-        ["node", "-e", script], cwd=Path(__file__).resolve().parents[1], text=True, timeout=30,
+        ["node", "-e", script], cwd=Path(__file__).resolve().parents[1],
+        encoding="utf-8", timeout=30,
     )
     return json.loads(output.strip().splitlines()[-1])
 
@@ -150,3 +156,8 @@ def test_only_line_changes_on_the_same_train_are_through_services(route_results)
 def test_displays_local_and_express_types_from_the_station_timetable(route_results):
     assert route_results["localCategory"] == ["LOCAL"]
     assert route_results["overnightCategory"] == ["EXPRESS"]
+
+
+def test_boarding_direction_uses_the_train_terminal_beyond_the_alighting_stop(route_results):
+    assert route_results["localTerminal"] == {"stationId": "80", "stationName": "北站"}
+    assert route_results["throughTerminal"] == {"stationId": "90", "stationName": "机场"}

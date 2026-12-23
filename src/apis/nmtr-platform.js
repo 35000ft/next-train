@@ -84,21 +84,34 @@ function toSolution(itinerary, origin, destination, lineById) {
     }
 }
 
-async function loadTrainCategories(plans, getStationSchedule) {
+function timetableDepartures(data) {
+    return (data?.schedules || []).flatMap(direction =>
+        Object.entries(direction).flatMap(([stationId, departures]) => {
+            const stationName = data.stationMap?.[stationId]?.name
+            const terminal = stationName ? {stationId, stationName} : null
+            return departures.map(([id, serviceSeconds, categories]) => ({
+                id, serviceSeconds, categories, terminal,
+            }))
+        })
+    )
+}
+
+async function loadTrainDetails(plans, getStationSchedule) {
     const schedules = new Map()
     await Promise.all(plans.flatMap(plan => plan.trains).map(async train => {
         const key = `${train.depStationId}/${train.scheduleId}`
         if (!schedules.has(key)) {
             schedules.set(key, getStationSchedule(train.depStationId, train.scheduleId)
-                .then(data => (data?.schedules || []).flatMap(direction => Object.values(direction).flat()))
+                .then(timetableDepartures)
                 .catch(() => []))
         }
         const rows = await schedules.get(key)
         const time = train.depTime
         const seconds = time.hour() * 3600 + time.minute() * 60 + time.second()
-        const matches = rows.filter(row => row[1] % 86400 === seconds)
+        const matches = rows.filter(row => row.serviceSeconds % 86400 === seconds)
         if (matches.length !== 1) return
-        const [id, serviceSeconds, categories] = matches[0]
+        const {id, serviceSeconds, categories, terminal} = matches[0]
+        train.terminal = terminal
         if (categories?.length) train.categories = categories
         train.trainInfo.id = id
         train.trainInfo.date = time.subtract(Math.floor(serviceSeconds / 86400), 'day').format('YYYY-MM-DD')
@@ -126,6 +139,6 @@ export async function fetchRoutePlans(origin, destination, departureTime, viaIds
         console.warn('Metro Go line names unavailable', error)
     }
     const plans = data.itineraries.map(itinerary => toSolution(itinerary, origin, destination, lineById))
-    await loadTrainCategories(plans, getStationSchedule)
+    await loadTrainDetails(plans, getStationSchedule)
     return plans
 }
