@@ -98,7 +98,7 @@ const props = defineProps({
 const showSolutionDetail = ref(null)
 const now = ref(null)
 const {t} = useI18n()
-const trainLabel = train => train.terminal?.stationName || train.lines
+const trainLabel = train => train.lines
     .map(line => line.i18Name || line.name).join('·')
 const activeTransfer = computed(() => props.solution.segments?.find(segment =>
     segment.type === 'transfer' && now.value >= segment.depTime && now.value < segment.arrTime
