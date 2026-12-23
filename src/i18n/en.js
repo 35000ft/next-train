@@ -100,7 +100,7 @@ export default {
     kilometer: 'km',
     meterShort: 'm',
     transferTimes: 'Transfer $times time(s)',
-    boundFor: 'For $terminal',
+    boundFor: 'For {terminal}',
     stop: 'Stop(s)',
     transferCategory: {
         EXIT: 'Exit',

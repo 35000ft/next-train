@@ -101,7 +101,7 @@ export default {
     kilometer: '公里',
     meterShort: '米',
     transferTimes: '轉車$times次',
-    boundFor: '開往 $terminal',
+    boundFor: '開往 {terminal}',
     stop: '站',
     transferCategory: {
         EXIT: '出站轉乘',

@@ -99,7 +99,7 @@ export default {
     kilometer: '公里',
     meterShort: '米',
     transferTimes: '换乘$times次',
-    boundFor: '开往 $terminal',
+    boundFor: '开往 {terminal}',
     stop: '站',
     departFromThisStation: '本站始发',
     _new: '新增',

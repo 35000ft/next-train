@@ -129,7 +129,12 @@
                                         <TrainCategory v-if="!solution.segments || train.categories.length"
                                                        :categories="train.categories" :category="train.category"/>
                                     </div>
-                                    <div v-if="train.terminal" class="boarding-direction">{{ t('boundFor').replace('$terminal', train.terminal.stationName) }}</div>
+                                    <i18n-t v-if="train.terminal" keypath="boundFor" tag="div"
+                                            scope="global" class="boarding-direction">
+                                        <template #terminal>
+                                            <strong class="boarding-terminal">{{ train.terminal.stationName }}</strong>
+                                        </template>
+                                    </i18n-t>
                                     <button v-if="train.stops.length > 2" type="button" class="boarding-stops"
                                             :aria-expanded="!!train.showStopInfo" @click="handleFoldStopInfo(train)">
                                         {{ t('routeStops', {count: train.stops.length - 1}) }}
@@ -286,12 +291,24 @@ const handleClose = () => {
 .boarding-heading { flex-wrap: wrap; }
 
 .boarding-lines {
-    font-size: 18px;
+    font-size: 20px;
     font-weight: 700;
     line-height: 1.3;
 }
 
-.boarding-direction { margin-top: 5px; }
+.boarding-direction {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--q-grey);
+}
+
+.boarding-terminal {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--q-normal);
+}
+
 .boarding-stops {
     width: 100%;
     justify-content: space-between;
@@ -301,8 +318,9 @@ const handleClose = () => {
     border: 0;
     border-top: 1px solid var(--q-grey-2);
     background: transparent;
-    color: inherit;
+    color: var(--q-grey);
     font: inherit;
+    font-size: 13px;
     cursor: pointer;
 }
 
